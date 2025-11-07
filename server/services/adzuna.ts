@@ -20,11 +20,11 @@ interface SkillDemandData {
   avgSalary?: number;
 }
 
-export async function analyzeSkillDemand(skillName: string): Promise<SkillDemandData> {
+async function analyzeSkillDemandRaw(skillName: string): Promise<Omit<SkillDemandData, 'demandScore' | 'trend'>> {
   try {
     if (!ADZUNA_APP_ID || !ADZUNA_APP_KEY) {
-      // Return mock data if API keys not configured
-      return getMockDemandData(skillName);
+      // Return mock data if API keys not configured (scoring will be done in analyzeMultipleSkills)
+      return getMockDemandDataRaw(skillName);
     }
 
     const response = await axios.get(ADZUNA_BASE_URL, {
@@ -49,35 +49,27 @@ export async function analyzeSkillDemand(skillName: string): Promise<SkillDemand
       ? Math.round(salaries.reduce((a, b) => a + b, 0) / salaries.length)
       : undefined;
 
-    // Calculate demand score (0-100) based on job count
-    // This is a simplified calculation - you could make it more sophisticated
-    const demandScore = Math.min(Math.round((jobCount / 1000) * 100), 100);
-
-    // Determine trend (simplified - in production you'd compare with historical data)
-    const trend = demandScore > 70 ? "up" : demandScore < 40 ? "down" : "stable";
-
+    // Return raw data - scoring will be calculated relative to other skills
     return {
       skillName,
       jobCount,
-      demandScore,
-      trend,
       avgSalary,
     };
   } catch (error: any) {
     console.error(`Adzuna API error for ${skillName}:`, error.message);
     // Fallback to mock data on error
-    return getMockDemandData(skillName);
+    return getMockDemandDataRaw(skillName);
   }
 }
 
 export async function analyzeMultipleSkills(skills: string[]): Promise<SkillDemandData[]> {
-  // Analyze skills in parallel but respect API rate limits
-  const results: SkillDemandData[] = [];
+  // Analyze skills and collect raw job counts
+  const rawResults: Array<Omit<SkillDemandData, 'demandScore' | 'trend'>> = [];
   
   for (const skill of skills) {
     try {
-      const data = await analyzeSkillDemand(skill);
-      results.push(data);
+      const data = await analyzeSkillDemandRaw(skill);
+      rawResults.push(data);
       // Small delay to avoid rate limiting
       await new Promise(resolve => setTimeout(resolve, 200));
     } catch (error) {
@@ -85,21 +77,64 @@ export async function analyzeMultipleSkills(skills: string[]): Promise<SkillDema
     }
   }
   
+  // Calculate relative demand scores based on the highest job count
+  const maxJobCount = Math.max(...rawResults.map(r => r.jobCount), 1); // Avoid division by zero
+  
+  const results: SkillDemandData[] = rawResults.map(result => {
+    // Normalize score: skill with most jobs = 100%, others scaled proportionally
+    const demandScore = Math.round((result.jobCount / maxJobCount) * 100);
+    
+    // Determine trend based on relative demand score
+    const trend: "up" | "down" | "stable" = 
+      demandScore >= 70 ? "up" : 
+      demandScore < 40 ? "down" : 
+      "stable";
+    
+    return {
+      skillName: result.skillName,
+      jobCount: result.jobCount,
+      demandScore,
+      trend,
+      avgSalary: result.avgSalary,
+    };
+  });
+  
   return results;
 }
 
-function getMockDemandData(skillName: string): SkillDemandData {
-  // Mock data based on skill name patterns
-  const popularSkills = ['javascript', 'python', 'react', 'typescript', 'node.js', 'java'];
+function getMockDemandDataRaw(skillName: string): Omit<SkillDemandData, 'demandScore' | 'trend'> {
+  // Mock data with more realistic variation in job counts
   const skill = skillName.toLowerCase();
   
-  const isPopular = popularSkills.some(s => skill.includes(s));
+  // Define tiers of skills with different job count ranges
+  const veryPopularSkills = ['javascript', 'python', 'java'];
+  const popularSkills = ['react', 'typescript', 'node.js', 'angular', 'vue'];
+  const moderateSkills = ['rust', 'go', 'kotlin', 'swift', 'ruby'];
+  
+  let jobCount: number;
+  let avgSalary: number;
+  
+  if (veryPopularSkills.some(s => skill.includes(s))) {
+    // Very popular: 5000-15000 jobs
+    jobCount = Math.floor(Math.random() * 10000) + 5000;
+    avgSalary = Math.floor(Math.random() * 40000) + 100000;
+  } else if (popularSkills.some(s => skill.includes(s))) {
+    // Popular: 2000-8000 jobs
+    jobCount = Math.floor(Math.random() * 6000) + 2000;
+    avgSalary = Math.floor(Math.random() * 35000) + 95000;
+  } else if (moderateSkills.some(s => skill.includes(s))) {
+    // Moderate: 500-3000 jobs
+    jobCount = Math.floor(Math.random() * 2500) + 500;
+    avgSalary = Math.floor(Math.random() * 30000) + 90000;
+  } else {
+    // Niche: 100-1000 jobs
+    jobCount = Math.floor(Math.random() * 900) + 100;
+    avgSalary = Math.floor(Math.random() * 25000) + 75000;
+  }
   
   return {
     skillName,
-    jobCount: isPopular ? Math.floor(Math.random() * 2000) + 1000 : Math.floor(Math.random() * 500) + 100,
-    demandScore: isPopular ? Math.floor(Math.random() * 20) + 75 : Math.floor(Math.random() * 40) + 40,
-    trend: isPopular ? "up" : Math.random() > 0.5 ? "stable" : "down",
-    avgSalary: isPopular ? Math.floor(Math.random() * 50000) + 100000 : Math.floor(Math.random() * 30000) + 70000,
+    jobCount,
+    avgSalary,
   };
 }

@@ -4,7 +4,7 @@ import { storage } from "./storage";
 import { hashPassword, comparePassword, generateToken, authMiddleware, type AuthRequest } from "./auth";
 import { insertUserSchema, loginSchema, githubSyncSchema, trendAnalysisSchema } from "@shared/schema";
 import { extractSkillsFromGitHub } from "./services/github";
-import { analyzeSkillDemand, analyzeMultipleSkills } from "./services/adzuna";
+import { analyzeMultipleSkills } from "./services/adzuna";
 import { generateCareerPredictions } from "./services/predictions";
 
 export async function registerRoutes(app: Express): Promise<Server> {
