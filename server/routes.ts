@@ -334,6 +334,183 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  // Stripe payment routes
+  app.post("/api/payments/create-checkout-session", authMiddleware, async (req: AuthRequest, res) => {
+    try {
+      if (!process.env.STRIPE_SECRET_KEY) {
+        return res.status(500).json({ error: "Stripe is not configured" });
+      }
+
+      const user = await storage.getUser(req.userId!);
+      if (!user) {
+        return res.status(404).json({ error: "User not found" });
+      }
+
+      // User is already Pro
+      if (user.isPro) {
+        return res.status(400).json({ error: "Already subscribed to Pro" });
+      }
+
+      const Stripe = await import("stripe");
+      const stripe = new Stripe.default(process.env.STRIPE_SECRET_KEY, {
+        apiVersion: "2023-10-16",
+      });
+
+      // Create or retrieve Stripe customer
+      let customerId = user.stripeCustomerId;
+      if (!customerId) {
+        const customer = await stripe.customers.create({
+          email: user.email,
+          metadata: {
+            userId: user.id,
+            username: user.username,
+          },
+        });
+        customerId = customer.id;
+        await storage.updateUser(user.id, { stripeCustomerId: customerId });
+      }
+
+      // Create checkout session for subscription
+      const session = await stripe.checkout.sessions.create({
+        customer: customerId,
+        payment_method_types: ["card"],
+        line_items: [
+          {
+            price_data: {
+              currency: "usd",
+              product_data: {
+                name: "SkillForge Pro",
+                description: "Unlimited skill analyses, advanced features, and priority support",
+              },
+              unit_amount: 999, // $9.99
+              recurring: {
+                interval: "month",
+              },
+            },
+            quantity: 1,
+          },
+        ],
+        mode: "subscription",
+        subscription_data: {
+          metadata: {
+            userId: user.id,
+          },
+        },
+        success_url: `${req.headers.origin || "http://localhost:5000"}/dashboard?session_id={CHECKOUT_SESSION_ID}&success=true`,
+        cancel_url: `${req.headers.origin || "http://localhost:5000"}/dashboard`,
+        metadata: {
+          userId: user.id,
+        },
+      });
+
+      res.json({ url: session.url });
+    } catch (error: any) {
+      console.error("Stripe checkout error:", error);
+      res.status(500).json({ error: "Failed to create checkout session" });
+    }
+  });
+
+  // Stripe webhook handler - uses raw body from rawBody property
+  app.post("/api/payments/webhook", async (req, res) => {
+    const sig = req.headers["stripe-signature"];
+
+    if (!sig) {
+      return res.status(400).send("Missing stripe-signature header");
+    }
+
+    if (!process.env.STRIPE_SECRET_KEY) {
+      return res.status(500).send("Stripe is not configured");
+    }
+
+    let event;
+
+    try {
+      const Stripe = await import("stripe");
+      const stripe = new Stripe.default(process.env.STRIPE_SECRET_KEY, {
+        apiVersion: "2023-10-16",
+      });
+
+      // Use raw body for signature verification
+      const rawBody = (req as any).rawBody;
+      if (!rawBody) {
+        throw new Error("Raw body not available for webhook verification");
+      }
+
+      // Verify webhook signature if STRIPE_WEBHOOK_SECRET is set
+      if (process.env.STRIPE_WEBHOOK_SECRET) {
+        event = stripe.webhooks.constructEvent(
+          rawBody,
+          sig,
+          process.env.STRIPE_WEBHOOK_SECRET
+        );
+      } else {
+        // Development mode: parse without verification (not secure for production)
+        console.warn("Webhook verification disabled - set STRIPE_WEBHOOK_SECRET for production");
+        event = JSON.parse(rawBody.toString());
+      }
+      
+      console.log("Stripe webhook event:", event.type);
+
+      // Handle the event
+      switch (event.type) {
+        case "checkout.session.completed": {
+          const session = event.data.object;
+          const userId = session.metadata?.userId;
+          
+          if (userId && session.subscription) {
+            // Update user to Pro status
+            await storage.updateUser(userId, {
+              isPro: true,
+              stripeSubscriptionId: session.subscription as string,
+              usageCount: 0, // Reset usage count
+            });
+            console.log(`User ${userId} upgraded to Pro`);
+          }
+          break;
+        }
+
+        case "customer.subscription.deleted": {
+          const subscription = event.data.object;
+          const userId = subscription.metadata?.userId;
+          
+          if (userId) {
+            // Downgrade user from Pro
+            await storage.updateUser(userId, {
+              isPro: false,
+              stripeSubscriptionId: null,
+            });
+            console.log(`User ${userId} downgraded from Pro`);
+          }
+          break;
+        }
+
+        case "customer.subscription.updated": {
+          const subscription = event.data.object;
+          
+          // Handle subscription status changes
+          if (subscription.status === "canceled" || subscription.status === "unpaid") {
+            const userId = subscription.metadata?.userId;
+            if (userId) {
+              await storage.updateUser(userId, {
+                isPro: false,
+              });
+              console.log(`User ${userId} subscription status: ${subscription.status}`);
+            }
+          }
+          break;
+        }
+
+        default:
+          console.log(`Unhandled event type ${event.type}`);
+      }
+
+      res.json({ received: true });
+    } catch (error: any) {
+      console.error("Webhook error:", error);
+      return res.status(400).send(`Webhook Error: ${error.message}`);
+    }
+  });
+
   const httpServer = createServer(app);
   return httpServer;
 }

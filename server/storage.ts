@@ -59,6 +59,8 @@ export class MemStorage implements IStorage {
       githubUsername: null,
       usageCount: 0,
       isPro: false,
+      stripeCustomerId: null,
+      stripeSubscriptionId: null,
       createdAt: new Date(),
     };
     this.users.set(id, user);

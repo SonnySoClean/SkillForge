@@ -11,6 +11,8 @@ export const users = pgTable("users", {
   githubUsername: text("github_username"),
   usageCount: integer("usage_count").notNull().default(0),
   isPro: boolean("is_pro").notNull().default(false),
+  stripeCustomerId: text("stripe_customer_id"),
+  stripeSubscriptionId: text("stripe_subscription_id"),
   createdAt: timestamp("created_at").notNull().defaultNow(),
 });
 
