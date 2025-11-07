@@ -353,7 +353,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
       const Stripe = await import("stripe");
       const stripe = new Stripe.default(process.env.STRIPE_SECRET_KEY, {
-        apiVersion: "2023-10-16",
+        apiVersion: "2025-10-29.clover",
       });
 
       // Create or retrieve Stripe customer
@@ -427,7 +427,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     try {
       const Stripe = await import("stripe");
       const stripe = new Stripe.default(process.env.STRIPE_SECRET_KEY, {
-        apiVersion: "2023-10-16",
+        apiVersion: "2025-10-29.clover",
       });
 
       // Use raw body for signature verification
