@@ -4,8 +4,9 @@ import { useQuery, useMutation } from "@tanstack/react-query";
 import { useAuth } from "@/contexts/AuthContext";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { SidebarProvider, SidebarTrigger, Sidebar, SidebarContent, SidebarGroup, SidebarGroupLabel, SidebarGroupContent, SidebarMenu, SidebarMenuItem, SidebarMenuButton } from "@/components/ui/sidebar";
-import { LayoutDashboard, TrendingUp, Github, User, Settings, Moon, Sun, Loader2 } from "lucide-react";
+import { LayoutDashboard, TrendingUp, Github, User, Settings, Moon, Sun, Loader2, Crown } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
 import { useToast } from "@/hooks/use-toast";
 import StatsCard from "@/components/StatsCard";
 import SkillCard from "@/components/SkillCard";
@@ -13,6 +14,7 @@ import TrendChart from "@/components/TrendChart";
 import PredictionCard from "@/components/PredictionCard";
 import UsageBanner from "@/components/UsageBanner";
 import ProfileSyncForm from "@/components/ProfileSyncForm";
+import UpgradeButton from "@/components/UpgradeButton";
 
 const menuItems = [
   { icon: LayoutDashboard, label: "Dashboard", id: "dashboard" },
@@ -62,6 +64,18 @@ export default function Dashboard() {
       setLocation("/");
     }
   }, [user, authLoading, setLocation]);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("success") === "true") {
+      toast({
+        title: "Welcome to Pro!",
+        description: "Your subscription is now active. Enjoy unlimited analyses!",
+      });
+      refreshUser();
+      window.history.replaceState({}, "", "/dashboard");
+    }
+  }, [toast, refreshUser]);
 
   const { data: skills, isLoading: skillsLoading } = useQuery<{skills: Skill[]}>({
     queryKey: ["/api/skills"],
@@ -162,12 +176,6 @@ export default function Dashboard() {
     document.documentElement.classList.toggle('dark');
   };
 
-  const handleUpgrade = () => {
-    toast({
-      title: "Upgrade to Pro",
-      description: "Pro features coming soon!",
-    });
-  };
 
   const style = {
     "--sidebar-width": "16rem",
@@ -234,6 +242,12 @@ export default function Dashboard() {
               </h1>
             </div>
             <div className="flex items-center gap-3">
+              {usageStats?.isPro && (
+                <Badge variant="default" className="gap-1" data-testid="badge-pro">
+                  <Crown className="w-3 h-3" />
+                  Pro
+                </Badge>
+              )}
               <Button
                 variant="ghost"
                 size="icon"
@@ -258,11 +272,33 @@ export default function Dashboard() {
                   </div>
                 </div>
 
-                {usageStats && !usageStats.isPro && (
+                {usageStats && !usageStats.isPro && usageStats.remaining === 0 && (
+                  <div className="bg-amber-50 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-900 rounded-lg p-6">
+                    <div className="flex items-start justify-between gap-4">
+                      <div className="flex-1">
+                        <h3 className="font-semibold text-amber-900 dark:text-amber-100 mb-2">
+                          You've reached your free analysis limit
+                        </h3>
+                        <p className="text-sm text-amber-800 dark:text-amber-200 mb-4">
+                          Upgrade to Pro for unlimited skill analyses, advanced features, and priority support - only $9.99/month
+                        </p>
+                        <ul className="text-sm text-amber-800 dark:text-amber-200 space-y-1 mb-4">
+                          <li>✓ Unlimited trend analyses</li>
+                          <li>✓ AI-powered career predictions</li>
+                          <li>✓ Advanced market insights</li>
+                          <li>✓ Priority support</li>
+                        </ul>
+                        <UpgradeButton size="default" />
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {usageStats && !usageStats.isPro && usageStats.remaining > 0 && (
                   <UsageBanner 
                     usedCount={usageStats.usageCount} 
                     totalCount={usageStats.limit} 
-                    onUpgrade={handleUpgrade} 
+                    onUpgrade={() => {}} 
                   />
                 )}
 
