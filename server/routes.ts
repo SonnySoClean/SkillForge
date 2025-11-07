@@ -410,6 +410,52 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  // Complete subscription after checkout success (handles test mode when webhooks don't fire)
+  app.post("/api/payments/complete-checkout", authMiddleware, async (req: AuthRequest, res) => {
+    try {
+      const { sessionId } = req.body;
+      
+      if (!sessionId) {
+        return res.status(400).json({ error: "Session ID required" });
+      }
+
+      if (!process.env.STRIPE_SECRET_KEY) {
+        return res.status(500).json({ error: "Stripe is not configured" });
+      }
+
+      const Stripe = await import("stripe");
+      const stripe = new Stripe.default(process.env.STRIPE_SECRET_KEY, {
+        apiVersion: "2025-10-29.clover",
+      });
+
+      // Retrieve the checkout session
+      const session = await stripe.checkout.sessions.retrieve(sessionId);
+
+      // Verify the session belongs to this user
+      if (session.metadata?.userId !== req.userId) {
+        return res.status(403).json({ error: "Unauthorized" });
+      }
+
+      // Check if payment was successful
+      if (session.payment_status === "paid" && session.subscription) {
+        // Upgrade user to Pro
+        await storage.updateUser(req.userId!, {
+          isPro: true,
+          stripeSubscriptionId: session.subscription as string,
+          usageCount: 0, // Reset usage count
+        });
+
+        console.log(`User ${req.userId} upgraded to Pro via checkout completion`);
+        return res.json({ success: true, isPro: true });
+      }
+
+      res.json({ success: false, message: "Payment not completed" });
+    } catch (error: any) {
+      console.error("Checkout completion error:", error);
+      res.status(500).json({ error: "Failed to complete checkout" });
+    }
+  });
+
   // Stripe webhook handler - uses raw body from rawBody property
   app.post("/api/payments/webhook", async (req, res) => {
     const sig = req.headers["stripe-signature"];

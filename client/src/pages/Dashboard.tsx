@@ -67,13 +67,34 @@ export default function Dashboard() {
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
-    if (params.get("success") === "true") {
-      toast({
-        title: "Welcome to Pro!",
-        description: "Your subscription is now active. Enjoy unlimited analyses!",
-      });
-      refreshUser();
-      window.history.replaceState({}, "", "/dashboard");
+    const sessionId = params.get("session_id");
+    const success = params.get("success");
+    
+    if (success === "true" && sessionId) {
+      // Complete the checkout by verifying the session
+      apiRequest("POST", "/api/payments/complete-checkout", { sessionId })
+        .then(async (response) => {
+          const data = await response.json();
+          if (data.success && data.isPro) {
+            toast({
+              title: "Welcome to Pro!",
+              description: "Your subscription is now active. Enjoy unlimited analyses!",
+            });
+            await refreshUser();
+            await queryClient.invalidateQueries({ queryKey: ["/api/usage"] });
+          }
+        })
+        .catch((error) => {
+          console.error("Checkout completion error:", error);
+          toast({
+            variant: "destructive",
+            title: "Upgrade Error",
+            description: "Your payment was processed but there was an error activating Pro. Please contact support.",
+          });
+        })
+        .finally(() => {
+          window.history.replaceState({}, "", "/dashboard");
+        });
     }
   }, [toast, refreshUser]);
 
@@ -298,7 +319,6 @@ export default function Dashboard() {
                   <UsageBanner 
                     usedCount={usageStats.usageCount} 
                     totalCount={usageStats.limit} 
-                    onUpgrade={() => {}} 
                   />
                 )}
 

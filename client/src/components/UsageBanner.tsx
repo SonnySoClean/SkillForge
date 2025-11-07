@@ -2,14 +2,14 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Zap, X } from "lucide-react";
 import { useState } from "react";
+import UpgradeButton from "./UpgradeButton";
 
 interface UsageBannerProps {
   usedCount: number;
   totalCount: number;
-  onUpgrade?: () => void;
 }
 
-export default function UsageBanner({ usedCount, totalCount, onUpgrade }: UsageBannerProps) {
+export default function UsageBanner({ usedCount, totalCount }: UsageBannerProps) {
   const [dismissed, setDismissed] = useState(false);
   const percentage = (usedCount / totalCount) * 100;
   const isNearLimit = usedCount >= totalCount - 1;
@@ -39,13 +39,7 @@ export default function UsageBanner({ usedCount, totalCount, onUpgrade }: UsageB
                     : `${totalCount - usedCount} remaining this month`}
                 </p>
               </div>
-              <Button 
-                size="sm" 
-                onClick={onUpgrade}
-                data-testid="button-upgrade"
-              >
-                Upgrade to Pro
-              </Button>
+              <UpgradeButton size="sm" showIcon={false} />
             </div>
             
             <div className="h-1.5 bg-secondary rounded-full overflow-hidden">
