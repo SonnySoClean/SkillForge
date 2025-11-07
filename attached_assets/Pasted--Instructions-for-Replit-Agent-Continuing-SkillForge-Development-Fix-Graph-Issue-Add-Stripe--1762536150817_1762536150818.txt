@@ -1,0 +1,165 @@
+### Instructions for Replit Agent: Continuing SkillForge Development - Fix Graph Issue & Add Stripe Payments
+
+**Overview**  
+Great work on the MVP! Now, we'll address the top skill graph issue (demand scores stuck at ~100%, reducing usefulness) by enhancing the Adzuna integration for relative, varied scoring. Then, implement Stripe for the Pro tier subscriptions ($9.99/month), enabling seamless upgrades from freemium. This keeps the app scalable and monetizable.  
+
+Target: Update the existing Replit project without breaking current features. Total build time: 2-3 hours. Use the current PostgreSQL DB (adapt models if needed; assume Sequelize is already set up from MVP). Ensure the app remains deployable on Replit.  
+
+**Tech Additions**  
+- **Graph Fix**: Enhance `trend_analyzer.py` (or Node equivalent) to fetch/compare job counts across skills, normalize to 0-100 scale based on max count. Add variance in mock data.  
+- **Stripe**: Node.js SDK for checkout sessions and webhooks. Frontend: Stripe Elements for UI.  
+- **Libs**: `npm install stripe @stripe/stripe-js @stripe/react-stripe-js` (for frontend).  
+- **Env Vars**: Add to Replit Secrets: `STRIPE_SECRET_KEY` (your Stripe secret), `STRIPE_WEBHOOK_SECRET` (from Stripe dashboard), `STRIPE_PRODUCT_ID` (create a $9.99/month recurring product in Stripe dashboard first).  
+
+**Prerequisites**  
+- Log into the existing Replit (`skillforge-mvp`).  
+- Set up Stripe account: Create a product ("Pro Subscription") with $9.99/month price (recurring). Note the Price ID (e.g., `price_123`). Use test mode initially.  
+- In Replit Secrets, add the new vars above.  
+- Backup current DB state via Replit tools or export.  
+
+---
+
+#### Step 1: Fix Top Skill Graph - Varied Demand Scores (30-45 mins)  
+The issue stems from non-relative scoring (e.g., absolute job counts not normalized). We'll fetch job counts for each skill via Adzuna, find the max, and scale others (e.g., score = (count / max_count) * 100). Add time-based trends (e.g., compare last 30 days). Fallback mock data will now vary (e.g., Python: 95, Java: 80, Rust: 60). Update chart to show relative % with color-coding (green >80, yellow 50-80, red <50).  
+
+1. **Update Backend Trend Logic** (`routes/trends.js` or equivalent):  
+   - In the `/analyze` POST route (protected): Before calling Python, collect skills from user profile.  
+   - Use Axios to query Adzuna for each skill: `https://api.adzuna.com/v1/api/jobs/us/search/1?app_id=${process.env.ADZUNA_APP_ID}&app_key=${process.env.ADZUNA_APP_KEY}&what=${encodeURIComponent(skill)}&results_per_page=1` (just need `count` from response).  
+   - Aggregate counts: `{ skill: count }`. If API fails/rate-limited, use varied mock:  
+     ```js
+     const mockCounts = { Python: 12000, JavaScript: 11000, Java: 9500, Rust: 4500, Go: 7000 }; // Varied example
+     ```  
+   - Compute relative scores:  
+     ```js
+     const maxCount = Math.max(...Object.values(counts));
+     const scores = {};
+     Object.keys(counts).forEach(skill => {
+       scores[skill] = Math.round((counts[skill] / maxCount) * 100);
+       // Add trend: Mock +5% for rising skills like 'AI/ML'
+     });
+     ```  
+   - Pass enhanced `scores` JSON to Python for any further processing (e.g., growth %). Return `{ trends: scores, chartData: { labels: skills, datasets: [{ data: Object.values(scores) }] } }`.  
+   - Increment `usageCount` only on successful analysis.  
+
+2. **Enhance Python Script** (`analysis/trend_analyzer.py`):  
+   - Update to receive `scores` JSON via `sys.argv[1]`.  
+   - Add basic growth simulation: For each skill, growth = random(-10 to +20) % if mock; else derive from Adzuna (if historical data endpoint available, else mock).  
+   - Output varied JSON:  
+     ```python
+     import json
+     import random
+     import sys
+
+     def enhance_trends(scores):
+         enhanced = {}
+         for skill, score in scores.items():
+             growth = random.uniform(-10, 20) if 'mock' in str(scores) else 5  # Placeholder
+             enhanced[skill] = {'demand': score, 'growth': f"{growth:+.1f}%", 'color': 'green' if score > 80 else 'yellow' if score > 50 else 'red'}
+         return enhanced
+
+     if __name__ == '__main__':
+         input_data = json.loads(sys.argv[1])
+         output = enhance_trends(input_data)
+         with open('trends.json', 'w') as f:
+             json.dump(output, f)
+         print('Enhanced trends complete')
+     ```  
+   - In Node `child_process` call: Pass full `scores` object as JSON string.  
+
+3. **Frontend Dashboard Update** (`client/src/components/Dashboard.js` or equivalent):  
+   - In "Analyze Trends" onClick: Await response, extract `chartData`.  
+   - Update Chart.js <Line> or <Bar> component:  
+     ```jsx
+     import { Line } from 'react-chartjs-2';
+     // ...
+     const chartData = {
+       labels: Object.keys(response.trends), // Skills
+       datasets: [{
+         label: 'Demand Score (%)',
+         data: Object.values(response.trends).map(t => t.demand),
+         backgroundColor: Object.values(response.trends).map(t => t.color),
+       }]
+     };
+     <Line data={chartData} options={{ scales: { y: { min: 0, max: 100 } } }} />
+     ```  
+   - Add tooltips: Show growth % on hover.  
+   - Test: Sync a GitHub with mixed skills (e.g., JS + Python), analyze—verify scores vary (e.g., JS: 95, CSS: 40). Graph should now be insightful.  
+
+4. **Test**: Run analysis with 3+ skills. If all 100, debug Adzuna response (log `count`); ensure normalization. Fallback to mock if needed.  
+
+---
+
+#### Step 2: Implement Stripe Pro Subscription (45-60 mins)  
+Add a "Upgrade to Pro" button that creates a Stripe checkout session. On success (via webhook), upgrade user (set `isPro: true`, reset `usageCount: 0`, extend limit to unlimited). Handle subscription events (e.g., cancel downgrades user). Use test cards (e.g., 4242 4242 4242 4242) for dev.  
+
+1. **Backend Stripe Setup** (`server.js` and new `routes/payments.js`):  
+   - Import: `const stripe = require('stripe')(process.env.STRIPE_SECRET_KEY);`  
+   - In `server.js`: Add `/api/payments` route mount.  
+   - In `payments.js` (protected):  
+     - POST `/create-checkout-session`:  
+       ```js
+       const session = await stripe.checkout.sessions.create({
+         payment_method_types: ['card'],
+         line_items: [{ price: process.env.STRIPE_PRICE_ID, quantity: 1 }], // Your $9.99/month price ID
+         mode: 'subscription',
+         success_url: `${req.headers.origin}/dashboard?session_id={CHECKOUT_SESSION_ID}`,
+         cancel_url: `${req.headers.origin}/dashboard`,
+         metadata: { userId: req.user.id }, // For webhook matching
+       });
+       res.json({ url: session.url });
+       ```  
+     - POST `/webhook`: Raw body parser for Stripe events.  
+       ```js
+       const sig = req.headers['stripe-signature'];
+       let event;
+       try {
+         event = stripe.webhooks.constructEvent(req.body, sig, process.env.STRIPE_WEBHOOK_SECRET);
+       } catch (err) { return res.status(400).send(`Webhook Error: ${err.message}`); }
+
+       if (event.type === 'checkout.session.completed') {
+         const userId = event.data.object.metadata.userId;
+         // Update user: await User.update({ isPro: true, usageCount: 0 }, { where: { id: userId } }); // Adapt to your ORM
+       } else if (event.type === 'customer.subscription.deleted') {
+         // Downgrade: isPro: false
+       }
+       res.json({ received: true });
+       ```  
+   - Update User model: Add `isPro: { type: Boolean, default: false }`. In freemium checks: If `isPro`, skip `usageCount` limits.  
+   - Middleware: Expose `req.user` in protected routes includes `isPro`.  
+
+2. **Frontend Integration** (`client/src/components/Dashboard.js` or new `UpgradeModal.js`):  
+   - Install: Already in prereqs.  
+   - Wrap app in `<Elements>` from `@stripe/react-stripe-js` (in `App.js`, with publishable key from env: `process.env.REACT_APP_STRIPE_PUBLISHABLE_KEY`—add to Secrets).  
+   - Add button: If `!user.isPro && usageCount >= 3`, show "Upgrade to Pro - Unlimited Analyses ($9.99/mo)".  
+     - onClick: Axios POST `/api/payments/create-checkout-session`, then `window.location.href = data.url`.  
+   - On dashboard load: If success_url query param, show "Upgrade Successful!" toast (use react-toastify if added, else alert).  
+   - Pro badge: Show green "Pro" label on dashboard if `isPro`.  
+
+3. **DB Update**: Add `isPro` column to users table (via migration or direct SQL in Replit console: `ALTER TABLE users ADD COLUMN isPro BOOLEAN DEFAULT FALSE;`).  
+
+4. **Security**: Webhook endpoint: `app.post('/api/payments/webhook', express.raw({type: 'application/json'}), handler);`. Test with Stripe CLI (if Replit supports; else manual via dashboard).  
+
+---
+
+#### Step 3: Polish, Test & Deploy (15-20 mins)  
+1. **Polish**:  
+   - Error handling: Graceful failures (e.g., "API limit hit—try later" toast).  
+   - UI: Add loading states for Stripe redirect and analysis. Ensure dark mode persists.  
+   - Logging: Console.log webhook events for debug.  
+
+2. **Full Testing**:  
+   - **Graph**: Sync varied GitHub (e.g., add a low-demand skill like "Cobol"), analyze—confirm scores 0-100 with variance, colors, and trends.  
+   - **Stripe**:  
+     - Free user hits limit → Upgrade button appears → Click → Stripe test checkout succeeds → Redirect to dashboard → Verify `isPro: true`, unlimited analysis works.  
+     - Cancel sub via Stripe dashboard → Webhook fires → User downgrades.  
+     - Use test card; switch to live keys later.  
+   - End-to-end: Register → Sync → Analyze (3x free) → Upgrade → Unlimited.  
+
+3. **Deployment**: Replit auto-updates on save. Test at current URL. For prod, monitor Stripe dashboard for events. Add email confirmations (e.g., via Nodemailer) as next step.  
+
+**Completion Check**  
+- Graph shows varied demands (e.g., not all 100%) with insightful trends.  
+- Pro upgrade flow completes, unlocks unlimited usage.  
+- No regressions in auth/sync/AI.  
+
+Output the updated Replit preview URL when done. This pushes us toward a launch-ready beta—excited to see it monetize! If issues (e.g., DB ORM), fallback to raw queries.
