@@ -1,32 +1,18 @@
+import { useEffect, useState } from "react";
+import { useLocation } from "wouter";
+import { useQuery, useMutation } from "@tanstack/react-query";
+import { useAuth } from "@/contexts/AuthContext";
+import { apiRequest, queryClient } from "@/lib/queryClient";
 import { SidebarProvider, SidebarTrigger, Sidebar, SidebarContent, SidebarGroup, SidebarGroupLabel, SidebarGroupContent, SidebarMenu, SidebarMenuItem, SidebarMenuButton } from "@/components/ui/sidebar";
-import { LayoutDashboard, TrendingUp, Github, User, Settings, Moon, Sun } from "lucide-react";
-import { useState } from "react";
+import { LayoutDashboard, TrendingUp, Github, User, Settings, Moon, Sun, Loader2 } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { useToast } from "@/hooks/use-toast";
 import StatsCard from "@/components/StatsCard";
 import SkillCard from "@/components/SkillCard";
 import TrendChart from "@/components/TrendChart";
 import PredictionCard from "@/components/PredictionCard";
 import UsageBanner from "@/components/UsageBanner";
 import ProfileSyncForm from "@/components/ProfileSyncForm";
-import { Button } from "@/components/ui/button";
-
-//todo: remove mock functionality
-const mockSkills = [
-  { name: "JavaScript", level: 8, demand: 92, trend: "up" as const, repoCount: 15 },
-  { name: "Python", level: 7, demand: 88, trend: "up" as const, repoCount: 8 },
-  { name: "React", level: 9, demand: 85, trend: "up" as const, repoCount: 12 },
-  { name: "TypeScript", level: 7, demand: 90, trend: "up" as const, repoCount: 10 },
-  { name: "Node.js", level: 8, demand: 82, trend: "stable" as const, repoCount: 11 },
-  { name: "CSS", level: 6, demand: 65, trend: "down" as const, repoCount: 18 },
-];
-
-const mockTrendData = [
-  { month: 'Jan', demand: 65, growth: 5 },
-  { month: 'Feb', demand: 68, growth: 7 },
-  { month: 'Mar', demand: 72, growth: 10 },
-  { month: 'Apr', demand: 78, growth: 15 },
-  { month: 'May', demand: 82, growth: 18 },
-  { month: 'Jun', demand: 88, growth: 22 },
-];
 
 const menuItems = [
   { icon: LayoutDashboard, label: "Dashboard", id: "dashboard" },
@@ -36,20 +22,170 @@ const menuItems = [
   { icon: Settings, label: "Settings", id: "settings" },
 ];
 
+interface Skill {
+  id: string;
+  name: string;
+  level: number;
+  repoCount: number;
+}
+
+interface SkillWithDemand extends Skill {
+  demandScore: number;
+  trend: "up" | "down" | "stable";
+  jobCount: number;
+  avgSalary?: number;
+}
+
+interface Prediction {
+  type: "insight" | "recommendation" | "warning" | "opportunity";
+  title: string;
+  description: string;
+  action?: string;
+}
+
+interface UsageStats {
+  usageCount: number;
+  limit: number;
+  isPro: boolean;
+  remaining: number;
+}
+
 export default function Dashboard() {
+  const [, setLocation] = useLocation();
+  const { user, token, isLoading: authLoading, refreshUser } = useAuth();
+  const { toast } = useToast();
   const [activeView, setActiveView] = useState("dashboard");
   const [darkMode, setDarkMode] = useState(false);
+
+  useEffect(() => {
+    if (!authLoading && !user) {
+      setLocation("/");
+    }
+  }, [user, authLoading, setLocation]);
+
+  const { data: skills, isLoading: skillsLoading } = useQuery<{skills: Skill[]}>({
+    queryKey: ["/api/skills"],
+    enabled: !!token,
+  });
+
+  const { data: usageStats } = useQuery<UsageStats>({
+    queryKey: ["/api/usage"],
+    enabled: !!token,
+  });
+
+  const { data: trendData, isLoading: trendsLoading } = useQuery<{skills: SkillWithDemand[], totalSkills: number, avgDemand: number}>({
+    queryKey: ["/api/trends/analyzed"],
+    enabled: false,
+  });
+
+  const { data: predictions, isLoading: predictionsLoading } = useQuery<{predictions: Prediction[]}>({
+    queryKey: ["/api/predictions/data"],
+    enabled: false,
+  });
+
+  const syncGitHubMutation = useMutation({
+    mutationFn: async (githubUsername: string) => {
+      const response = await apiRequest("POST", "/api/profile/sync-github", { githubUsername });
+      return response.json();
+    },
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ["/api/skills"] });
+      await refreshUser();
+      toast({
+        title: "Success!",
+        description: "GitHub profile synced successfully",
+      });
+      setActiveView("dashboard");
+    },
+    onError: (error: any) => {
+      toast({
+        variant: "destructive",
+        title: "Sync failed",
+        description: error.message || "Failed to sync GitHub profile",
+      });
+    },
+  });
+
+  const analyzeTrendsMutation = useMutation({
+    mutationFn: async () => {
+      const response = await apiRequest("POST", "/api/trends/analyze", {});
+      return response.json();
+    },
+    onSuccess: async (data) => {
+      queryClient.setQueryData(["/api/trends/analyzed"], data);
+      await refreshUser();
+      toast({
+        title: "Analysis complete!",
+        description: `Analyzed ${data.totalSkills} skills against job market data`,
+      });
+    },
+    onError: (error: any) => {
+      toast({
+        variant: "destructive",
+        title: "Analysis failed",
+        description: error.message || "Failed to analyze trends",
+      });
+    },
+  });
+
+  const loadPredictionsMutation = useMutation({
+    mutationFn: async () => {
+      const response = await apiRequest("POST", "/api/predictions", {});
+      return response.json();
+    },
+    onSuccess: (data) => {
+      queryClient.setQueryData(["/api/predictions/data"], data);
+    },
+    onError: (error: any) => {
+      toast({
+        variant: "destructive",
+        title: "Failed to load predictions",
+        description: error.message || "Could not generate AI predictions",
+      });
+    },
+  });
+
+  useEffect(() => {
+    if (activeView === "dashboard" && skills && skills.skills.length > 0 && !trendData) {
+      analyzeTrendsMutation.mutate();
+    }
+  }, [activeView, skills]);
+
+  useEffect(() => {
+    if (activeView === "dashboard" && trendData && !predictions) {
+      loadPredictionsMutation.mutate();
+    }
+  }, [activeView, trendData]);
 
   const toggleDarkMode = () => {
     setDarkMode(!darkMode);
     document.documentElement.classList.toggle('dark');
-    console.log('Dark mode toggled:', !darkMode);
+  };
+
+  const handleUpgrade = () => {
+    toast({
+      title: "Upgrade to Pro",
+      description: "Pro features coming soon!",
+    });
   };
 
   const style = {
     "--sidebar-width": "16rem",
     "--sidebar-width-icon": "3rem",
   };
+
+  if (authLoading || !user) {
+    return (
+      <div className="flex h-screen items-center justify-center">
+        <Loader2 className="w-8 h-8 animate-spin text-primary" />
+      </div>
+    );
+  }
+
+  const skillsData = skills?.skills || [];
+  const trendsData = trendData?.skills || [];
+  const predictionsData = predictions?.predictions || [];
+  const hasSkills = skillsData.length > 0;
 
   return (
     <SidebarProvider style={style as React.CSSProperties}>
@@ -74,10 +210,7 @@ export default function Dashboard() {
                   {menuItems.map((item) => (
                     <SidebarMenuItem key={item.id}>
                       <SidebarMenuButton
-                        onClick={() => {
-                          setActiveView(item.id);
-                          console.log('View changed to:', item.id);
-                        }}
+                        onClick={() => setActiveView(item.id)}
                         isActive={activeView === item.id}
                         data-testid={`sidebar-${item.id}`}
                       >
@@ -109,7 +242,7 @@ export default function Dashboard() {
               >
                 {darkMode ? <Sun className="w-5 h-5" /> : <Moon className="w-5 h-5" />}
               </Button>
-              <div className="w-8 h-8 rounded-full bg-primary/10 flex items-center justify-center">
+              <div className="w-8 h-8 rounded-full bg-primary/10 flex items-center justify-center" data-testid="user-avatar">
                 <User className="w-4 h-4 text-primary" />
               </div>
             </div>
@@ -120,57 +253,142 @@ export default function Dashboard() {
               <div className="max-w-7xl mx-auto space-y-6">
                 <div className="flex items-center justify-between">
                   <div>
-                    <h2 className="text-3xl font-bold">Welcome back, Alex</h2>
+                    <h2 className="text-3xl font-bold">Welcome back, {user.username}</h2>
                     <p className="text-muted-foreground mt-1">Here's your career analytics overview</p>
                   </div>
                 </div>
 
-                <UsageBanner usedCount={2} totalCount={3} onUpgrade={() => console.log('Upgrade clicked')} />
+                {usageStats && !usageStats.isPro && (
+                  <UsageBanner 
+                    usedCount={usageStats.usageCount} 
+                    totalCount={usageStats.limit} 
+                    onUpgrade={handleUpgrade} 
+                  />
+                )}
 
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-                  <StatsCard title="Total Skills" value={12} subtitle="Last synced 2 hours ago" trend={{ value: '+3 this month', isPositive: true }} />
-                  <StatsCard title="Avg Demand Score" value="85%" subtitle="Above market average" trend={{ value: '+5% this week', isPositive: true }} />
-                  <StatsCard title="Job Matches" value={247} subtitle="Based on your skills" trend={{ value: '+18 new today', isPositive: true }} />
-                </div>
-
-                <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-                  {mockSkills.slice(0, 6).map((skill, index) => (
-                    <SkillCard key={index} {...skill} />
-                  ))}
-                </div>
-
-                <TrendChart data={mockTrendData} title="JavaScript Demand Trends (Last 6 Months)" />
-
-                <div className="space-y-4">
-                  <h3 className="text-xl font-bold">AI Predictions & Insights</h3>
-                  <div className="grid gap-4">
-                    <PredictionCard 
-                      type="opportunity"
-                      title="TypeScript Demand Rising"
-                      description="Based on market trends, TypeScript skills are in high demand. Your proficiency could open up 40% more job opportunities in the next quarter."
-                      action="Explore Courses"
-                      onActionClick={() => console.log('Explore courses')}
-                    />
-                    <PredictionCard 
-                      type="recommendation"
-                      title="Upskill in React Native"
-                      description="With your React background, learning React Native would complement your skillset and match 78% of mobile development jobs."
-                      action="View Learning Path"
-                      onActionClick={() => console.log('View learning path')}
-                    />
-                    <PredictionCard 
-                      type="insight"
-                      title="Strong JavaScript Foundation"
-                      description="Your JavaScript skills are well-rounded across 15 repositories. This positions you competitively for full-stack roles."
-                    />
+                {!hasSkills ? (
+                  <div className="text-center py-20 bg-card rounded-lg border border-card-border">
+                    <Github className="w-16 h-16 mx-auto text-muted-foreground mb-4" />
+                    <h3 className="text-2xl font-bold mb-2">No Skills Detected</h3>
+                    <p className="text-muted-foreground mb-6 max-w-md mx-auto">
+                      Connect your GitHub profile to start analyzing your skills against job market trends
+                    </p>
+                    <Button onClick={() => setActiveView("sync")} data-testid="button-goto-sync">
+                      Sync GitHub Profile
+                    </Button>
                   </div>
-                </div>
+                ) : (
+                  <>
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+                      <StatsCard 
+                        title="Total Skills" 
+                        value={skillsData.length} 
+                        subtitle={user.githubUsername ? `From @${user.githubUsername}` : "No GitHub linked"} 
+                        trend={{ value: `${skillsData.length} detected`, isPositive: true }} 
+                      />
+                      <StatsCard 
+                        title="Avg Demand Score" 
+                        value={trendData ? `${trendData.avgDemand}%` : "—"} 
+                        subtitle={trendsLoading ? "Analyzing..." : "Based on market data"} 
+                        trend={trendData ? { value: trendData.avgDemand > 70 ? 'Above average' : 'Below average', isPositive: trendData.avgDemand > 70 } : undefined} 
+                      />
+                      <StatsCard 
+                        title="Job Matches" 
+                        value={trendData ? trendData.skills.reduce((sum, s) => sum + s.jobCount, 0) : 0} 
+                        subtitle="Based on your skills" 
+                        trend={trendData ? { value: `${trendData.totalSkills} skills analyzed`, isPositive: true } : undefined} 
+                      />
+                    </div>
+
+                    {skillsLoading || trendsLoading ? (
+                      <div className="flex justify-center py-12">
+                        <Loader2 className="w-8 h-8 animate-spin text-primary" />
+                      </div>
+                    ) : (
+                      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                        {trendsData.slice(0, 6).map((skill, index) => (
+                          <SkillCard 
+                            key={skill.id} 
+                            name={skill.name}
+                            level={skill.level}
+                            demand={skill.demandScore}
+                            trend={skill.trend}
+                            repoCount={skill.repoCount}
+                          />
+                        ))}
+                      </div>
+                    )}
+
+                    {trendData && trendsData.length > 0 && (
+                      <TrendChart 
+                        data={trendsData.slice(0, 6).map((skill, index) => ({
+                          month: skill.name.slice(0, 3),
+                          demand: skill.demandScore,
+                        }))} 
+                        title="Top Skills Demand Overview" 
+                      />
+                    )}
+
+                    <div className="space-y-4">
+                      <div className="flex items-center justify-between">
+                        <h3 className="text-xl font-bold">AI Predictions & Insights</h3>
+                        {!predictions && trendData && (
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => loadPredictionsMutation.mutate()}
+                            disabled={loadPredictionsMutation.isPending}
+                            data-testid="button-load-predictions"
+                          >
+                            {loadPredictionsMutation.isPending ? (
+                              <>
+                                <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                                Generating...
+                              </>
+                            ) : (
+                              "Generate Predictions"
+                            )}
+                          </Button>
+                        )}
+                      </div>
+                      
+                      {predictionsLoading ? (
+                        <div className="flex justify-center py-12">
+                          <Loader2 className="w-8 h-8 animate-spin text-primary" />
+                        </div>
+                      ) : predictionsData.length > 0 ? (
+                        <div className="grid gap-4">
+                          {predictionsData.map((pred, index) => (
+                            <PredictionCard 
+                              key={index}
+                              type={pred.type}
+                              title={pred.title}
+                              description={pred.description}
+                              action={pred.action}
+                              onActionClick={() => toast({ title: "Feature coming soon!" })}
+                            />
+                          ))}
+                        </div>
+                      ) : (
+                        <div className="text-center py-12 bg-card rounded-lg border border-card-border">
+                          <p className="text-muted-foreground">
+                            Click "Generate Predictions" to get AI-powered career insights
+                          </p>
+                        </div>
+                      )}
+                    </div>
+                  </>
+                )}
               </div>
             )}
 
             {activeView === "sync" && (
               <div className="max-w-7xl mx-auto">
-                <ProfileSyncForm onSync={(username) => console.log('Syncing:', username)} />
+                <ProfileSyncForm 
+                  onSync={(username) => syncGitHubMutation.mutate(username)}
+                  isLoading={syncGitHubMutation.isPending}
+                  defaultValue={user.githubUsername || ""}
+                />
               </div>
             )}
 
@@ -181,43 +399,96 @@ export default function Dashboard() {
                   <p className="text-muted-foreground mt-1">Analyze how your skills align with job market demands</p>
                 </div>
 
-                <div className="grid gap-6">
-                  <TrendChart data={mockTrendData} title="Overall Skill Demand Trends" />
-                  
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                    <TrendChart 
-                      data={[
-                        { month: 'Jan', demand: 70 },
-                        { month: 'Feb', demand: 73 },
-                        { month: 'Mar', demand: 76 },
-                        { month: 'Apr', demand: 82 },
-                        { month: 'May', demand: 85 },
-                        { month: 'Jun', demand: 90 },
-                      ]} 
-                      title="React Demand"
-                    />
-                    <TrendChart 
-                      data={[
-                        { month: 'Jan', demand: 60 },
-                        { month: 'Feb', demand: 62 },
-                        { month: 'Mar', demand: 65 },
-                        { month: 'Apr', demand: 70 },
-                        { month: 'May', demand: 75 },
-                        { month: 'Jun', demand: 82 },
-                      ]} 
-                      title="Python Demand"
-                    />
+                {!hasSkills ? (
+                  <div className="text-center py-20 bg-card rounded-lg border border-card-border">
+                    <TrendingUp className="w-16 h-16 mx-auto text-muted-foreground mb-4" />
+                    <h3 className="text-2xl font-bold mb-2">No Skills to Analyze</h3>
+                    <p className="text-muted-foreground mb-6">
+                      Sync your GitHub profile first to see market trends
+                    </p>
+                    <Button onClick={() => setActiveView("sync")} data-testid="button-goto-sync-trends">
+                      Sync GitHub Profile
+                    </Button>
                   </div>
-                </div>
+                ) : trendsLoading || analyzeTrendsMutation.isPending ? (
+                  <div className="flex justify-center py-12">
+                    <Loader2 className="w-8 h-8 animate-spin text-primary" />
+                  </div>
+                ) : trendData ? (
+                  <div className="grid gap-6">
+                    {trendsData.map((skill, index) => (
+                      <div key={skill.id} className="bg-card rounded-lg border border-card-border p-6">
+                        <div className="flex items-center justify-between mb-4">
+                          <h3 className="text-xl font-bold">{skill.name}</h3>
+                          <div className="flex items-center gap-4">
+                            <div className="text-sm text-muted-foreground">
+                              Demand: <span className="font-bold text-foreground">{skill.demandScore}%</span>
+                            </div>
+                            <div className="text-sm text-muted-foreground">
+                              Jobs: <span className="font-bold text-foreground">{skill.jobCount.toLocaleString()}</span>
+                            </div>
+                            {skill.avgSalary && (
+                              <div className="text-sm text-muted-foreground">
+                                Avg Salary: <span className="font-bold text-foreground">${(skill.avgSalary / 1000).toFixed(0)}k</span>
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                        <TrendChart 
+                          data={[
+                            { month: 'Current', demand: skill.demandScore },
+                          ]} 
+                          title={`${skill.name} Market Overview`} 
+                        />
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="text-center py-20 bg-card rounded-lg border border-card-border">
+                    <p className="text-muted-foreground mb-4">
+                      Run trend analysis to see detailed market data
+                    </p>
+                    <Button 
+                      onClick={() => analyzeTrendsMutation.mutate()}
+                      disabled={analyzeTrendsMutation.isPending}
+                      data-testid="button-analyze-trends"
+                    >
+                      {analyzeTrendsMutation.isPending ? (
+                        <>
+                          <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                          Analyzing...
+                        </>
+                      ) : (
+                        "Analyze Trends"
+                      )}
+                    </Button>
+                  </div>
+                )}
               </div>
             )}
 
             {activeView === "profile" && (
               <div className="max-w-3xl mx-auto">
-                <div className="text-center py-20">
-                  <User className="w-16 h-16 mx-auto text-muted-foreground mb-4" />
-                  <h2 className="text-2xl font-bold mb-2">Profile Settings</h2>
-                  <p className="text-muted-foreground">Profile management features coming soon</p>
+                <div className="bg-card rounded-lg border border-card-border p-8">
+                  <h2 className="text-2xl font-bold mb-6">Profile Information</h2>
+                  <div className="space-y-4">
+                    <div>
+                      <label className="text-sm font-medium text-muted-foreground">Username</label>
+                      <p className="text-lg" data-testid="text-username">{user.username}</p>
+                    </div>
+                    <div>
+                      <label className="text-sm font-medium text-muted-foreground">Email</label>
+                      <p className="text-lg" data-testid="text-email">{user.email}</p>
+                    </div>
+                    <div>
+                      <label className="text-sm font-medium text-muted-foreground">GitHub Username</label>
+                      <p className="text-lg" data-testid="text-github">{user.githubUsername || "Not connected"}</p>
+                    </div>
+                    <div>
+                      <label className="text-sm font-medium text-muted-foreground">Account Type</label>
+                      <p className="text-lg" data-testid="text-account-type">{user.isPro ? "Pro" : "Free"}</p>
+                    </div>
+                  </div>
                 </div>
               </div>
             )}

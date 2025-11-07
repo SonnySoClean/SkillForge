@@ -2,6 +2,8 @@ import { Button } from "@/components/ui/button";
 import { Menu, X } from "lucide-react";
 import { useState } from "react";
 import { Link } from "wouter";
+import { useAuth } from "@/contexts/AuthContext";
+import AuthDialog from "./AuthDialog";
 
 interface NavbarProps {
   isLanding?: boolean;
@@ -9,6 +11,9 @@ interface NavbarProps {
 
 export default function Navbar({ isLanding = true }: NavbarProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [authDialogOpen, setAuthDialogOpen] = useState(false);
+  const [authMode, setAuthMode] = useState<"login" | "signup">("login");
+  const { user, logout } = useAuth();
 
   return (
     <nav className="fixed top-0 left-0 right-0 z-50 bg-background/80 backdrop-blur-md border-b border-border">
@@ -36,12 +41,40 @@ export default function Navbar({ isLanding = true }: NavbarProps) {
               </div>
               
               <div className="hidden md:flex items-center gap-4">
-                <Button variant="ghost" data-testid="button-login">
-                  Log In
-                </Button>
-                <Button data-testid="button-signup">
-                  Sign Up
-                </Button>
+                {user ? (
+                  <>
+                    <Link href="/dashboard">
+                      <Button variant="ghost" data-testid="button-dashboard">
+                        Dashboard
+                      </Button>
+                    </Link>
+                    <Button variant="ghost" onClick={logout} data-testid="button-logout">
+                      Log Out
+                    </Button>
+                  </>
+                ) : (
+                  <>
+                    <Button 
+                      variant="ghost" 
+                      onClick={() => {
+                        setAuthMode("login");
+                        setAuthDialogOpen(true);
+                      }}
+                      data-testid="button-login"
+                    >
+                      Log In
+                    </Button>
+                    <Button 
+                      onClick={() => {
+                        setAuthMode("signup");
+                        setAuthDialogOpen(true);
+                      }}
+                      data-testid="button-signup"
+                    >
+                      Sign Up
+                    </Button>
+                  </>
+                )}
               </div>
               
               <Button
@@ -65,16 +98,55 @@ export default function Navbar({ isLanding = true }: NavbarProps) {
             <a href="#how-it-works" className="block py-2 text-sm font-medium">How It Works</a>
             <a href="#pricing" className="block py-2 text-sm font-medium">Pricing</a>
             <div className="pt-4 space-y-2">
-              <Button variant="ghost" className="w-full" data-testid="button-login-mobile">
-                Log In
-              </Button>
-              <Button className="w-full" data-testid="button-signup-mobile">
-                Sign Up
-              </Button>
+              {user ? (
+                <>
+                  <Link href="/dashboard">
+                    <Button variant="ghost" className="w-full" data-testid="button-dashboard-mobile">
+                      Dashboard
+                    </Button>
+                  </Link>
+                  <Button variant="ghost" onClick={logout} className="w-full" data-testid="button-logout-mobile">
+                    Log Out
+                  </Button>
+                </>
+              ) : (
+                <>
+                  <Button 
+                    variant="ghost" 
+                    className="w-full" 
+                    onClick={() => {
+                      setAuthMode("login");
+                      setAuthDialogOpen(true);
+                      setMobileMenuOpen(false);
+                    }}
+                    data-testid="button-login-mobile"
+                  >
+                    Log In
+                  </Button>
+                  <Button 
+                    className="w-full" 
+                    onClick={() => {
+                      setAuthMode("signup");
+                      setAuthDialogOpen(true);
+                      setMobileMenuOpen(false);
+                    }}
+                    data-testid="button-signup-mobile"
+                  >
+                    Sign Up
+                  </Button>
+                </>
+              )}
             </div>
           </div>
         </div>
       )}
+      
+      <AuthDialog
+        open={authDialogOpen}
+        onOpenChange={setAuthDialogOpen}
+        mode={authMode}
+        onModeChange={setAuthMode}
+      />
     </nav>
   );
 }

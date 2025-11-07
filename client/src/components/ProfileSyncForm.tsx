@@ -8,10 +8,11 @@ import { useState } from "react";
 interface ProfileSyncFormProps {
   onSync?: (username: string) => void;
   isLoading?: boolean;
+  defaultValue?: string;
 }
 
-export default function ProfileSyncForm({ onSync, isLoading = false }: ProfileSyncFormProps) {
-  const [username, setUsername] = useState("");
+export default function ProfileSyncForm({ onSync, isLoading = false, defaultValue = "" }: ProfileSyncFormProps) {
+  const [username, setUsername] = useState(defaultValue);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
