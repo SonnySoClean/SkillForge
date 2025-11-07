@@ -1,0 +1,207 @@
+### Instructions for Replit Agent: Building SkillForge MVP from Scratch
+
+**Overview**  
+You are tasked with building the Minimum Viable Product (MVP) for SkillForge, a full-stack web app that helps freelancers analyze their skills against job market trends using public APIs. The MVP will include:  
+- User authentication and profile sync (GitHub public data only for simplicity).  
+- A basic dashboard showing skill trends from public job APIs.  
+- Simple AI-like predictions (using basic logic or free OpenAI if possible; fallback to rule-based).  
+- Freemium gating (e.g., limit free scans).  
+
+Target: A deployable app on Replit with basic functionality. Total build time: Aim for 4-6 hours of automated steps. Use Replit's templates where possible. Ensure the app runs on Replit's built-in hosting (e.g., via `npm run dev` for full-stack).  
+
+**Tech Stack (Replit-Compatible)**  
+- **Frontend**: React.js (via Create React App template).  
+- **Backend**: Node.js/Express (for API routes, auth).  
+- **Database**: MongoDB Atlas (free tier; connect via env vars).  
+- **Analysis**: Lightweight Python script (run via child_process from Node.js; use Pandas for trends). No full microservice for MVP—integrate as a Node-called script.  
+- **Libs**: Chart.js (frontend viz), Axios (API calls), Mongoose (DB), jsonwebtoken (auth), node-cron (for alerts).  
+- **APIs**: GitHub API (free, no key), Adzuna API (sign up for free key), Google Trends (via unofficial pytrends lib in Python). Store API keys in Replit Secrets.  
+
+**Prerequisites**  
+- Create a new Replit account if needed.  
+- Sign up for: MongoDB Atlas (free cluster), Adzuna API key (free tier), GitHub personal access token (optional for rate limits).  
+- In Replit, use Secrets for env vars: `MONGODB_URI`, `ADZUNA_APP_ID`, `ADZUNA_APP_KEY`, `JWT_SECRET` (generate a random one).  
+
+---
+
+#### Step 1: Project Initialization (10 mins)  
+1. Create a new Replit repl using the **Node.js** template (this will handle backend; we'll add frontend). Name it `skillforge-mvp`.  
+2. In the shell (bottom panel), run:  
+   ```
+   npm init -y
+   npm install express mongoose cors dotenv jsonwebtoken axios bcryptjs
+   npm install --save-dev nodemon
+   ```  
+3. Create `.env` file in root (add to `.gitignore` later):  
+   ```
+   PORT=3000
+   MONGODB_URI=your_mongodb_atlas_uri_here
+   JWT_SECRET=your_random_secret_here
+   ADZUNA_APP_ID=your_adzuna_id
+   ADZUNA_APP_KEY=your_adzuna_key
+   ```  
+4. Set up basic file structure:  
+   - `server.js` (main backend file).  
+   - `models/User.js` (Mongoose schema).  
+   - `routes/auth.js`, `routes/profile.js`, `routes/trends.js`.  
+   - `public/` folder for static files (later for React build).  
+   - `analysis/` folder for Python script: `trend_analyzer.py`.  
+5. In `.replit` file (auto-generated), set `run = "nodemon server.js"`.  
+
+---
+
+#### Step 2: Backend Setup - Database & Auth (20 mins)  
+1. In `models/User.js`: Define schema for users (email, password hash, synced skills array, free tier usage count).  
+   ```js
+   const mongoose = require('mongoose');
+   const userSchema = new mongoose.Schema({
+     email: { type: String, required: true, unique: true },
+     password: { type: String, required: true },
+     skills: [{ name: String, level: Number }], // e.g., [{name: 'Python', level: 5}]
+     usageCount: { type: Number, default: 0 }, // For freemium limit
+   });
+   module.exports = mongoose.model('User', userSchema);
+   ```  
+2. In `server.js`: Basic Express setup with MongoDB connect, CORS, and routes.  
+   ```js
+   require('dotenv').config();
+   const express = require('express');
+   const mongoose = require('mongoose');
+   const cors = require('cors');
+   const authRoutes = require('./routes/auth');
+   const profileRoutes = require('./routes/profile');
+   const trendRoutes = require('./routes/trends');
+
+   const app = express();
+   app.use(cors());
+   app.use(express.json());
+
+   mongoose.connect(process.env.MONGODB_URI)
+     .then(() => console.log('MongoDB connected'))
+     .catch(err => console.error(err));
+
+   app.use('/api/auth', authRoutes);
+   app.use('/api/profile', profileRoutes);
+   app.use('/api/trends', trendRoutes);
+
+   const PORT = process.env.PORT || 3000;
+   app.listen(PORT, () => console.log(`Server on port ${PORT}`));
+   ```  
+3. In `routes/auth.js`: Implement register/login with JWT and bcrypt.  
+   - POST `/register`: Hash password, save user.  
+   - POST `/login`: Verify creds, return JWT.  
+   Use `jsonwebtoken.sign` for tokens (payload: {userId}).  
+4. Add middleware `auth.js` for protected routes: Verify JWT from headers.  
+5. Test: Run repl, use Postman or Replit console to hit `/api/auth/register` with JSON body `{ "email": "test@example.com", "password": "pass123" }`.  
+
+---
+
+#### Step 3: Frontend Setup - React App (15 mins)  
+1. In shell:  
+   ```
+   npx create-react-app client
+   cd client
+   npm install axios react-router-dom chart.js react-chartjs-2
+   cd ..
+   ```  
+   This creates a `client/` folder.  
+2. Update `package.json` scripts: Add `"build-client": "cd client && npm run build && cd .. && cp -r client/build/* public/"`.  
+3. In `server.js`, serve static files:  
+   ```js
+   app.use(express.static('public'));
+   app.get('*', (req, res) => res.sendFile(__dirname + '/public/index.html'));
+   ```  
+4. In `client/src/App.js`: Basic structure with React Router.  
+   - Routes: `/login`, `/register`, `/dashboard` (protected).  
+   - Use Axios for API calls (e.g., login POST to `/api/auth/login`).  
+   - Store JWT in localStorage; add auth context or hooks.  
+5. Basic Login/Register components in `client/src/components/`: Forms with email/password, onSubmit to Axios. Redirect to dashboard on success.  
+6. Test: Run `npm run build-client` in shell, then start server. Visit Replit preview URL for frontend.  
+
+---
+
+#### Step 4: Profile Sync Feature (20 mins)  
+1. In `routes/profile.js` (protected):  
+   - GET `/sync/github`: Take `githubUsername` from body/query. Use Axios to fetch public GitHub API: `https://api.github.com/users/${username}/repos`.  
+     - Extract top languages/skills from repos (e.g., parse `language` field, count occurrences).  
+     - Update user doc: `user.skills = [{name: 'JavaScript', level: 8}]` (level = repo count * weight).  
+     - Increment `usageCount`; if >3, return 429 error for free tier.  
+   - Return updated skills array.  
+2. In frontend `Dashboard.js`:  
+   - Form input for GitHub username.  
+   - Button triggers Axios POST to `/api/profile/sync/github`.  
+   - Display skills as list or cards.  
+3. MVP Limit: Only GitHub for now (public, no OAuth hassle). Later expand.  
+4. Test: Sync a public repo like `facebook/react`, verify skills update in DB via MongoDB Atlas dashboard.  
+
+---
+
+#### Step 5: Trend Analysis & Dashboard (30 mins)  
+1. Create `analysis/trend_analyzer.py`: Use Pandas for basic trend calc. Install pytrends via Replit (if possible; fallback to mock data).  
+   ```python
+   # pip install pytrends pandas (if Replit allows; else use requests for Adzuna)
+   import sys
+   import pandas as pd
+   from pytrends.request import TrendReq  # If available
+
+   def analyze_trends(skills):
+       # Mock Adzuna fetch: Query jobs with skills
+       # In real: Use requests.get('https://api.adzuna.com/v1/api/jobs/us/search/1?app_id=ID&app_key=KEY&what=' + skill)
+       trends = {}
+       for skill in skills:
+           # Mock data: demand score 1-10
+           trends[skill['name']] = {'demand': 7, 'growth': '+15%'}
+       df = pd.DataFrame(trends).T
+       df.to_json('trends.json', orient='index')  # Output to file
+       print('Analysis complete')
+
+   if __name__ == '__main__':
+       skills = eval(sys.argv[1])  # Pass JSON string
+       analyze_trends(skills)
+   ```  
+   For Adzuna integration: Use `requests` lib (pre-installed) to fetch job counts.  
+2. In `routes/trends.js` (protected):  
+   - POST `/analyze`: Take skills from body.  
+   - Use Node `child_process` to run Python:  
+     ```js
+     const { spawn } = require('child_process');
+     const fs = require('fs');
+     const skillsJson = JSON.stringify(req.body.skills);
+     const pyProc = spawn('python', ['analysis/trend_analyzer.py', skillsJson]);
+     pyProc.on('close', () => {
+       const trends = JSON.parse(fs.readFileSync('analysis/trends.json'));
+       // Add prediction: e.g., if demand >5, "Upskill recommended"
+       res.json({ trends, predictions: [...] });
+     });
+     ```  
+3. In frontend Dashboard:  
+   - Button "Analyze Trends" → Axios POST to `/api/trends/analyze`.  
+   - Use Chart.js: Line chart for skill demand (x: months, y: score). Data from response.  
+   - Display predictions as text: "Your Python skills match 80% of jobs; growth +15%."  
+4. Freemium: Check `usageCount < 3` before analysis.  
+5. Test: Mock skills, run analysis, verify chart renders.  
+
+---
+
+#### Step 6: Polish & Security (10 mins)  
+1. Add basic error handling: Try-catch in routes, 500 responses.  
+2. Frontend: Add loading spinners (use state), logout button (clear localStorage).  
+3. Privacy: Log no sensitive data; remind in UI "Public data only."  
+4. Rate limiting: Use `express-rate-limit` (npm install).  
+
+---
+
+#### Step 7: Testing & Deployment (10 mins)  
+1. **Local Test**: Run server, test full flow: Register → Login → Sync GitHub → Analyze → View dashboard. Check DB for updates.  
+2. **Edge Cases**: Invalid GitHub user, usage limit hit, API rate limits (add retries).  
+3. **Deployment**: Replit auto-hosts on preview URL. Share via Replit link. For prod, fork to Vercel later.  
+4. **Metrics**: Add simple logging to console for usage.  
+
+**Completion Check**  
+- App loads at Replit URL.  
+- User can register/login.  
+- Sync extracts 2-3 skills from GitHub.  
+- Dashboard shows chart with mock/real trends.  
+- Free tier blocks after 3 uses.  
+
+If stuck (e.g., Python libs), fallback to pure Node.js analysis using Axios for Adzuna/Google Trends. Output the final Replit URL when done. Great job— this MVP validates the core value prop!
