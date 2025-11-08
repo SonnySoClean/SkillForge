@@ -1,0 +1,118 @@
+Step 1: Bug Fixes - Graph & Core Stability (45-60 mins)
+Inspect ZIP for issues: Run full flow, log errors (e.g., Axios Adzuna timeouts, Chart.js data mismatch).
+
+Fix Demand Graph (routes/trends.js backend + client/src/components/Dashboard.js frontend):
+Backend (/api/trends/analyze): Ensure varied, realistic scores. Update normalization:js// In loop for skills (e.g., ['Python', 'Rust', 'C++'])
+const counts = {}; // From Adzuna count
+// ... fetch logic with delay
+if (Object.keys(counts).length === 0) { // Full mock fallback
+  const realisticMocks = {
+    Python: 95, JavaScript: 90, Java: 85, Cpp: 80, Rust: 75, Go: 70, CSharp: 65,
+    // Map abbreviated: 'Pyt' -> 'Python', 'Rus' -> 'Rust', etc. via dict
+    default: 50 // Low for unknowns like 'Bat' -> 'Batch' ~40
+  };
+  skills.forEach(skill => {
+    const fullName = skillMap[skill.toLowerCase()] || skill; // Define skillMap {pyt: 'Python', rus: 'Rust', ch: 'C#', bat: 'Bash', cpp: 'C++'}
+    demandScores[fullName] = realisticMocks[fullName] || realisticMocks.default + Math.random() * 20;
+  });
+} else {
+  const maxC = Math.max(...Object.values(counts));
+  skills.forEach(skill => demandScores[skill] = Math.max(60, Math.round((counts[skill] || 0) / maxC * 100))); // Min 60 for relevance
+}
+// Add to trends: {name: fullName, demand: score, growth: '+15%' (from Google later), salary: '120k', color: score > 80 ? 'green' : score > 60 ? 'orange' : 'red'}
+res.json({ trends, chartData: { labels: Object.keys(demandScores), data: Object.values(demandScores) } });
+Handle abbrevs: Add const skillMap = { pyt: 'Python', rus: 'Rust', ch: 'C#', bat: 'Bash', cpp: 'C++' }; Use in GitHub sync too (routes/profile.js: remap langs).
+Error: If child_process fails, remove Python dep—do all in Node.
+
+Frontend (Dashboard.js): Switch to Bar chart, full labels.jsximport { Bar } from 'react-chartjs-2';
+// In state: const [chartData, setChartData] = useState({});
+// On analyze response:
+setChartData({
+  labels: response.chartData.labels.map(label => skillMap[label.toLowerCase()] || label), // Full names
+  datasets: [{
+    label: 'Demand Score (%)',
+    data: response.chartData.data,
+    backgroundColor: response.trends.map(t => t.color),
+  }]
+});
+// Render:
+<Bar data={chartData} options={{
+  indexAxis: 'x', // Vertical bars
+  scales: { y: { min: 0, max: 100 } },
+  plugins: {
+    tooltip: { callbacks: { label: ctx => `${chartData.labels[ctx.dataIndex]}: ${ctx.parsed.y}% | Growth: ${response.trends[ctx.dataIndex].growth} | Salary: $${response.trends[ctx.dataIndex].salary}` } },
+    legend: { display: false }
+  }
+}} />
+Add below: Relative to top market skills (US data, 2025 trends).
+
+
+Other ZIP Bugs:
+Adzuna Fallback: If mocks always trigger, log err.response.status—add retry (3x with exponential backoff).
+OpenAI Predictions: If empty, ensure prompt: "Based on skills [list] and demands [scores], generate 3 insights." Fallback: Static rules (e.g., if demand <70, "Upskill recommended").
+Freemium: Verify usageCount resets on Pro; test limit hit → Stripe prompt.
+UI: Fix any console errors (e.g., undefined response.trends → add ?. chaining). Dark mode toggle if broken.
+Sync: GitHub langs → full names; handle no repos (default skills: ['JavaScript', 'Python']).
+
+Test: Sync test GitHub (e.g., 'octocat/Hello-World' → JS), analyze → Bar chart with Python 95 (green), Rust 75 (orange), full labels, hover details. No waves/low scores.
+
+
+Step 2: New Features - Extend Integrations (90-120 mins)
+Build on MVP: Add LinkedIn sync, Google Trends for growth, Action Hub recs. Keep simple—public APIs only.
+
+LinkedIn Public Profile Sync (routes/profile.js):
+POST /sync/linkedin: Take linkedinUrl (e.g., 'https://www.linkedin.com/in/username/').
+Use Axios: Fetch https://www.linkedin.com/in/${username}/details?miniProfileUrn=... but public only—scrape via proxy if needed (or use unofficial API: `https://api.linkedin.com/v2/people/~:(id,profilePicture(displayImage~:playableStreams),firstName,lastName,headline,positions)?projection=(id,profilePicture...), but requires OAuth—fallback to simple fetch).
+For MVP: Mock/extract from URL: Parse username, fetch public HTML snippet (use cheerio in Node: npm i cheerio), grep skills/endorsements (e.g., regex for "Skills: Python, Rust").
+jsconst cheerio = require('cheerio');
+const res = await axios.get(linkedinUrl);
+const $ = cheerio.load(res.data);
+const skills = $('.pv-skill-categories-section__see-more-text').text().split(',').map(s => s.trim()).slice(0,5);
+// Merge with GitHub: user.skills.push(...skills.map(s => ({name: s, level: 7})));
+Frontend: Add input in Dashboard: "LinkedIn URL" button → POST → Update skills list.
+Test: Use public profile like 'satyanadella' → Extract "AI, Cloud".
+
+Google Trends for Growth % (routes/trends.js):
+In /analyze: For each skill, get 6-month interest (rising/falling). Use pytrends (install if not: but Replit—use Node alt like google-trends-api: npm i google-trends-api).jsconst googleTrends = require('google-trends-api');
+const growths = {};
+for (const skill of skills) {
+  const res = await googleTrends.interestOverTime({ keyword: skill, startTime: new Date('2025-05-01') }); // 6 mo back
+  const data = JSON.parse(res).default.value;
+  const growth = ((data[data.length-1][1] - data[0][1]) / data[0][1] * 100).toFixed(1);
+  growths[skill] = `${growth > 0 ? '+' : ''}${growth}%`;
+}
+// Add to trends: t.growth = growths[t.name]
+Fallback: Static {Python: '+12%', Rust: '+25%'} from mocks.
+Test: Query 'Python' → ~+10%, update graph tooltip.
+
+Action Hub - Basic Recommendations (New route /api/actions, Dashboard panel):
+POST /recommend: Based on low-demand skills, suggest FreeCodeCamp courses.jsconst lowSkills = trends.filter(t => t.demand < 70);
+const recs = lowSkills.map(skill => ({
+  course: `freeCodeCamp.org/learn/${skill.toLowerCase()}/`, // e.g., 'python/'
+  desc: `Boost ${skill} with interactive tutorials (free, 300+ hours).`
+}));
+res.json({ recommendations: recs.slice(0,3) });
+Frontend: New section <ActionPanel>: Button "Get Upskilling Plan" → Axios POST with trends → List cards with links. Affiliate: Add ?ref=skillforge to URLs.
+Test: Low skill 'Rust' → Rec "Rust course on freeCodeCamp".
+
+
+
+Step 3: Polish, Security & Testing (30 mins)
+
+Polish:
+UI: Add loading spinner for sync/analyze (use state). Pro badge on dashboard.
+Error: Global handler—500 → "Try again or upgrade to Pro."
+Perf: Cache trends in DB (user.trends JSON field, expire 24h).
+
+Security: Sanitize inputs (e.g., linkedinUrl with validator: npm i validator), no SQL inj (Sequelize handles).
+Full Testing:
+Bugs: Graph bars/full labels/realistic scores; no errors on sync.
+Features: LinkedIn adds skills → Trends include growth from Google → Actions suggest courses.
+E2E: Free user: 3 analyzes → Limit → Stripe upgrade → Unlimited + new features.
+Cross-browser: Preview on mobile (Replit tools).
+
+
+Completion Check
+
+Graph: Actionable bars (e.g., Python green 95%, Rust orange 75% +25% growth tooltip).
+New: LinkedIn sync works, growth varies, 2-3 course recs.
