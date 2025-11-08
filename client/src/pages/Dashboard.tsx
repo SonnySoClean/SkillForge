@@ -377,8 +377,8 @@ export default function Dashboard() {
 
                     {trendData && trendsData.length > 0 && (
                       <TrendChart 
-                        data={trendsData.slice(0, 6).map((skill, index) => ({
-                          month: skill.name.slice(0, 3),
+                        data={trendsData.slice(0, 8).map((skill, index) => ({
+                          month: skill.name,
                           demand: skill.demandScore,
                         }))} 
                         title="Top Skills Demand Overview" 
@@ -471,33 +471,50 @@ export default function Dashboard() {
                     <Loader2 className="w-8 h-8 animate-spin text-primary" />
                   </div>
                 ) : trendData ? (
-                  <div className="grid gap-6">
-                    {trendsData.map((skill, index) => (
-                      <div key={skill.id} className="bg-card rounded-lg border border-card-border p-6">
-                        <div className="flex items-center justify-between mb-4">
-                          <h3 className="text-xl font-bold">{skill.name}</h3>
-                          <div className="flex items-center gap-4">
-                            <div className="text-sm text-muted-foreground">
-                              Demand: <span className="font-bold text-foreground">{skill.demandScore}%</span>
-                            </div>
-                            <div className="text-sm text-muted-foreground">
-                              Jobs: <span className="font-bold text-foreground">{skill.jobCount.toLocaleString()}</span>
-                            </div>
-                            {skill.avgSalary && (
-                              <div className="text-sm text-muted-foreground">
-                                Avg Salary: <span className="font-bold text-foreground">${(skill.avgSalary / 1000).toFixed(0)}k</span>
+                  <div className="space-y-6">
+                    <TrendChart 
+                      data={trendsData.map((skill) => ({
+                        month: skill.name,
+                        demand: skill.demandScore,
+                      }))} 
+                      title="All Skills Market Analysis" 
+                    />
+                    
+                    <div className="grid gap-4">
+                      {trendsData.map((skill, index) => (
+                        <div key={skill.id} className="bg-card rounded-lg border border-card-border p-6">
+                          <div className="flex items-center justify-between">
+                            <div>
+                              <h3 className="text-xl font-bold">{skill.name}</h3>
+                              <div className="flex items-center gap-4 mt-2">
+                                <Badge variant={skill.trend === "up" ? "default" : skill.trend === "stable" ? "secondary" : "destructive"} data-testid={`badge-trend-${skill.name.toLowerCase()}`}>
+                                  {skill.trend === "up" ? "Rising" : skill.trend === "stable" ? "Stable" : "Declining"}
+                                </Badge>
+                                <span className="text-sm text-muted-foreground">
+                                  Level {skill.level} • {skill.repoCount} repos
+                                </span>
                               </div>
-                            )}
+                            </div>
+                            <div className="flex items-center gap-6 text-right">
+                              <div>
+                                <div className="text-2xl font-bold text-foreground">{skill.demandScore}%</div>
+                                <div className="text-xs text-muted-foreground">Demand Score</div>
+                              </div>
+                              <div>
+                                <div className="text-lg font-bold text-foreground">{skill.jobCount.toLocaleString()}</div>
+                                <div className="text-xs text-muted-foreground">Available Jobs</div>
+                              </div>
+                              {skill.avgSalary && (
+                                <div>
+                                  <div className="text-lg font-bold text-foreground">${(skill.avgSalary / 1000).toFixed(0)}k</div>
+                                  <div className="text-xs text-muted-foreground">Avg Salary</div>
+                                </div>
+                              )}
+                            </div>
                           </div>
                         </div>
-                        <TrendChart 
-                          data={[
-                            { month: 'Current', demand: skill.demandScore },
-                          ]} 
-                          title={`${skill.name} Market Overview`} 
-                        />
-                      </div>
-                    ))}
+                      ))}
+                    </div>
                   </div>
                 ) : (
                   <div className="text-center py-20 bg-card rounded-lg border border-card-border">
