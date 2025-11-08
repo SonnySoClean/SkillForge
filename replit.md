@@ -23,11 +23,14 @@ The application implements a freemium model with usage limits (3 free scans per 
 
 **Recent Improvements (Nov 8, 2025)**:
 - Fixed demand score accuracy with skill name normalization (c++→C++, Python, etc.)
-- Added skill filtering to exclude non-programming languages (Batchfile, YAML, JSON)
+- Added skill filtering to exclude non-programming languages (Batchfile, YAML, JSON, Markdown, Dockerfile, Makefile)
+- Filtering applied at both GitHub sync and trend analysis stages to prevent storage
 - Updated mock data to reflect realistic 2025 market trends (Python 15k jobs, Rust 8k jobs)
 - Implemented trend classification based on 2025 market dynamics (Rising/Stable/Declining)
 - Replaced line chart with color-coded bar chart for better categorical data visualization
 - Added trend badges to skills showing market direction
+- Removed "Generate Predictions" button from dashboard for cleaner UX
+- Added spacing after "/" in GitHub username sync field for improved readability
 
 ## User Preferences
 

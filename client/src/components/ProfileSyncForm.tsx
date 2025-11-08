@@ -42,7 +42,7 @@ export default function ProfileSyncForm({ onSync, isLoading = false, defaultValu
             <div className="flex gap-3">
               <div className="relative flex-1">
                 <span className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground">
-                  github.com/
+                  github.com/ 
                 </span>
                 <Input
                   id="github-username"
@@ -50,7 +50,7 @@ export default function ProfileSyncForm({ onSync, isLoading = false, defaultValu
                   placeholder="username"
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
-                  className="pl-24 h-12"
+                  className="pl-28 h-12"
                   disabled={isLoading}
                   data-testid="input-github-username"
                 />

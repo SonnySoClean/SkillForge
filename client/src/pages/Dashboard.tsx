@@ -385,54 +385,6 @@ export default function Dashboard() {
                       />
                     )}
 
-                    <div className="space-y-4">
-                      <div className="flex items-center justify-between">
-                        <h3 className="text-xl font-bold">AI Predictions & Insights</h3>
-                        {!predictions && trendData && (
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            onClick={() => loadPredictionsMutation.mutate()}
-                            disabled={loadPredictionsMutation.isPending}
-                            data-testid="button-load-predictions"
-                          >
-                            {loadPredictionsMutation.isPending ? (
-                              <>
-                                <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-                                Generating...
-                              </>
-                            ) : (
-                              "Generate Predictions"
-                            )}
-                          </Button>
-                        )}
-                      </div>
-                      
-                      {predictionsLoading ? (
-                        <div className="flex justify-center py-12">
-                          <Loader2 className="w-8 h-8 animate-spin text-primary" />
-                        </div>
-                      ) : predictionsData.length > 0 ? (
-                        <div className="grid gap-4">
-                          {predictionsData.map((pred, index) => (
-                            <PredictionCard 
-                              key={index}
-                              type={pred.type}
-                              title={pred.title}
-                              description={pred.description}
-                              action={pred.action}
-                              onActionClick={() => toast({ title: "Feature coming soon!" })}
-                            />
-                          ))}
-                        </div>
-                      ) : (
-                        <div className="text-center py-12 bg-card rounded-lg border border-card-border">
-                          <p className="text-muted-foreground">
-                            Click "Generate Predictions" to get AI-powered career insights
-                          </p>
-                        </div>
-                      )}
-                    </div>
                   </>
                 )}
               </div>

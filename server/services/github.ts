@@ -15,6 +15,23 @@ interface ExtractedSkill {
   repoCount: number;
 }
 
+// Skills to filter out (too niche or non-programming)
+const FILTERED_SKILLS = new Set([
+  'batchfile',
+  'batch',
+  'makefile',
+  'dockerfile',
+  'yaml',
+  'json',
+  'markdown',
+  'text',
+]);
+
+// Check if skill should be included
+function shouldIncludeSkill(skill: string): boolean {
+  return !FILTERED_SKILLS.has(skill.toLowerCase().trim());
+}
+
 export async function extractSkillsFromGitHub(username: string): Promise<ExtractedSkill[]> {
   try {
     const octokit = new Octokit({
@@ -43,8 +60,9 @@ export async function extractSkillsFromGitHub(username: string): Promise<Extract
       }
     }
 
-    // Convert to skills with calculated levels
+    // Convert to skills with calculated levels and filter out non-programming languages
     const skills: ExtractedSkill[] = Array.from(languageCounts.entries())
+      .filter(([name]) => shouldIncludeSkill(name)) // Filter out Batchfile, YAML, etc.
       .map(([name, stats]) => {
         // Calculate level (1-10) based on repo count, stars, and size
         const repoFactor = Math.min(stats.count / 5, 1) * 4; // Max 4 points from repo count

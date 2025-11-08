@@ -40,7 +40,6 @@ const SKILL_NAME_MAP: Record<string, string> = {
   'shell': 'Shell',
   'bash': 'Bash',
   'powershell': 'PowerShell',
-  'batchfile': 'Batch', // GitHub's Batchfile
   'html': 'HTML',
   'css': 'CSS',
   'sql': 'SQL',
