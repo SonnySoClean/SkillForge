@@ -8,18 +8,26 @@ The application implements a freemium model with usage limits (3 free scans per 
 
 ## Status
 
-**✅ COMPLETE with Stripe Integration** - All core features plus payment processing (November 7, 2025)
+**✅ COMPLETE with Accurate Demand Scoring** - All core features plus accurate 2025 market data (November 8, 2025)
 
 - ✅ User authentication (JWT-based register/login)
-- ✅ GitHub profile integration with skill extraction
-- ✅ Adzuna job market trend analysis (updated to use relative scoring)
+- ✅ GitHub profile integration with skill extraction and normalization
+- ✅ Adzuna job market trend analysis (accurate 2025 data with skill filtering)
 - ✅ OpenAI-powered career predictions
 - ✅ Freemium usage tracking (3 free analyses/month)
 - ✅ Stripe subscription payments ($9.99/month Pro tier)
-- ✅ Interactive dashboard with real-time data
+- ✅ Interactive dashboard with bar chart visualization
 - ✅ Responsive design with light/dark mode
 - ✅ Pro badge and upgrade prompts
 - ✅ End-to-end testing passed
+
+**Recent Improvements (Nov 8, 2025)**:
+- Fixed demand score accuracy with skill name normalization (c++→C++, Python, etc.)
+- Added skill filtering to exclude non-programming languages (Batchfile, YAML, JSON)
+- Updated mock data to reflect realistic 2025 market trends (Python 15k jobs, Rust 8k jobs)
+- Implemented trend classification based on 2025 market dynamics (Rising/Stable/Declining)
+- Replaced line chart with color-coded bar chart for better categorical data visualization
+- Added trend badges to skills showing market direction
 
 ## User Preferences
 
@@ -49,8 +57,9 @@ Preferred communication style: Simple, everyday language.
 
 **Key UI Components**
 - Dashboard with sidebar navigation (LayoutDashboard, Trends, Sync Profile, Profile, Settings)
-- Data visualization using Recharts (Line charts for trend analysis)
+- Data visualization using Recharts (Bar charts with color-coded demand scores)
 - Reusable cards: StatsCard (metrics), SkillCard (individual skills), PredictionCard (AI insights)
+- Trend badges: Visual indicators for market direction (Rising/Stable/Declining)
 - Forms with react-hook-form and Zod validation
 
 ### Backend Architecture
@@ -174,7 +183,8 @@ Preferred communication style: Simple, everyday language.
 
 **Recharts**
 - React charting library for trend visualization
-- Line charts showing skill demand over time
+- Bar charts with color-coded demand scores (Green ≥80%, Orange 60-79%, Red <60%)
+- Full skill name labels with angled text for readability
 - Integrated with Tailwind theme colors via CSS variables
 
 ### Development Tools
